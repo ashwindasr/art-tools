@@ -77,6 +77,7 @@ from pyartcd.util import (
     select_package_owner,
     split_build_data_repo_url,
     validate_build_data_branch,
+    validate_release_build_data_ref,
 )
 
 yaml = new_roundtrip_yaml_handler()
@@ -197,6 +198,7 @@ class PrepareReleaseKonfluxPipeline:
             or constants.OCP_BUILD_DATA_URL
         )
         build_data_repo_pull_url, build_data_gitref = split_build_data_repo_url(build_data_repo_pull_url)
+        validate_release_build_data_ref(self.group, build_data_gitref)
         build_data_push_url = (
             self.runtime.config.get("build_config", {}).get("ocp_build_data_push_url") or constants.OCP_BUILD_DATA_URL
         )
@@ -2086,9 +2088,8 @@ class PrepareReleaseKonfluxPipeline:
 @click.option(
     '--build-data-repo-url',
     help=(
-        'Build-data repository, optionally as repo@branch. Defaults to the group branch. '
-        'Live updates merge into that branch of the same openshift-eng or openshift-priv repository. '
-        'A SHA or tag can be used for dry runs.'
+        'Build-data repository. Only the group branch is supported, including for dry runs. '
+        'Live updates merge into the group branch of the same openshift-eng or openshift-priv repository.'
     ),
 )
 @click.option(
