@@ -129,6 +129,9 @@ Overlay images that qualify for base-image release run the existing silent
 base-image release workflow even with a private `.p3` release. The build waits for
 that release before reporting success and unblocking dependent images. Embargoed
 builds outside overlay assemblies continue to skip base-image release.
+Dependent overlay Dockerfiles use the released base-image pullspec, including for
+private parents, while retaining the parent's embargo status. This applies both
+to parents built in the same run and to parents selected from existing builds.
 Overlay bundles retain private operand selections. Overlay FBC output requires
 `konflux.private_fixes_git_repo` in the selected build-data configuration and uses the existing
 private FBC repository path; a missing private source configuration is an error.

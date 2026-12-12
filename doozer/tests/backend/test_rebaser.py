@@ -13,6 +13,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import semver
 from artcommonlib import exectools
+from artcommonlib.assembly import AssemblyTypes
 from artcommonlib.model import Missing, Model
 from artcommonlib.variants import BuildVariant
 from dockerfile_parse import DockerfileParser
@@ -1543,22 +1544,25 @@ class TestRebaserResolveMemberParentRegistryRedhat(IsolatedAsyncioTestCase):
         rebaser.image_repo = "quay.io/fake"
         rebaser.uuid_tag = "v4.18-abc"
         rebaser.derived_group = "openshift-4.18"
-        for private_fix, release, expected_public in (
-            (False, "1.p2.el9", True),
-            (True, "1.p3.el9", False),
-            (False, "1.p3.el9", False),
-            (False, "1.el9", False),
-        ):
-            with self.subTest(private_fix=private_fix, release=release):
-                parent.private_fix = private_fix
-                rebaser._rebased_nvr_info["ose-base"] = ("v4.18", release)
-                resolved, embargoed = await rebaser._resolve_member_parent("ose-base", "ignored")
-                expected = (
-                    f"registry.redhat.io/openshift/art-images-base:ose-base-container-v4.18-{release}"
-                    if expected_public
-                    else "quay.io/fake:ose-base-v4.18-abc"
-                )
-                self.assertEqual((resolved, embargoed), (expected, not expected_public))
+        for assembly_type in (AssemblyTypes.STREAM, AssemblyTypes.STANDARD, AssemblyTypes.OVERLAY):
+            runtime.assembly_type = assembly_type
+            for private_fix, release, expected_embargoed in (
+                (False, "1.p2.el9", False),
+                (True, "1.p3.el9", True),
+                (False, "1.p3.el9", True),
+                (True, "1.p2.el9", True),
+                (False, "1.el9", True),
+            ):
+                with self.subTest(assembly_type=assembly_type, private_fix=private_fix, release=release):
+                    parent.private_fix = private_fix
+                    rebaser._rebased_nvr_info["ose-base"] = ("v4.18", release)
+                    resolved, embargoed = await rebaser._resolve_member_parent("ose-base", "ignored")
+                    expected = (
+                        f"registry.redhat.io/openshift/art-images-base:ose-base-container-v4.18-{release}"
+                        if assembly_type is AssemblyTypes.OVERLAY or not expected_embargoed
+                        else "quay.io/fake:ose-base-v4.18-abc"
+                    )
+                    self.assertEqual((resolved, embargoed), (expected, expected_embargoed))
 
     async def test_resolve_member_parent_late_resolve_uses_rh_delivery_tag(self):
         """Late-resolve (DB) golang-builder: openshift/golang-builder on RH if reachable, else Konflux digest."""
@@ -1693,21 +1697,42 @@ class TestRebaserResolveMemberParentRegistryRedhat(IsolatedAsyncioTestCase):
         )
 
         delivery_pullspec = "registry.redhat.io/openshift/art-images-base@sha256:dead"
-        for embargoed, released_pullspec in ((False, delivery_pullspec), (True, ""), (True, delivery_pullspec)):
-            with self.subTest(embargoed=embargoed, released_pullspec=released_pullspec):
-                kb.embargoed = embargoed
-                kb.nvr = f"ose-base-container-v4.18-1.p{3 if embargoed else 2}.el9"
-                kb.released_pullspec = released_pullspec
-                expected = kb.image_pullspec if embargoed else released_pullspec
-                self.assertEqual(await rebaser._resolve_member_parent("ose-base", "orig"), (expected, embargoed))
-
-        rebaser._registry_pullspec_status.assert_not_awaited()
+        for assembly_type in (AssemblyTypes.STREAM, AssemblyTypes.STANDARD, AssemblyTypes.OVERLAY):
+            runtime.assembly_type = assembly_type
+            for embargoed, released_pullspec in ((False, delivery_pullspec), (True, ""), (True, delivery_pullspec)):
+                with self.subTest(
+                    assembly_type=assembly_type, embargoed=embargoed, released_pullspec=released_pullspec
+                ):
+                    kb.embargoed = embargoed
+                    kb.nvr = f"ose-base-container-v4.18-1.p{3 if embargoed else 2}.el9"
+                    kb.released_pullspec = released_pullspec
+                    rebaser._registry_pullspec_status.reset_mock()
+                    if assembly_type is AssemblyTypes.OVERLAY and not released_pullspec:
+                        delivery_tag = util.rh_art_images_base_pullspec(kb.nvr)
+                        rebaser._registry_pullspec_status.side_effect = None
+                        rebaser._registry_pullspec_status.return_value = (True, "")
+                        self.assertEqual(
+                            await rebaser._resolve_member_parent("ose-base", "orig"), (delivery_tag, embargoed)
+                        )
+                        rebaser._registry_pullspec_status.assert_awaited_once_with(delivery_tag)
+                        rebaser._registry_pullspec_status.return_value = (False, "manifest unknown")
+                        with self.assertRaisesRegex(IOError, "base-image release has not completed"):
+                            await rebaser._resolve_member_parent("ose-base", "orig")
+                    else:
+                        expected = (
+                            kb.image_pullspec
+                            if embargoed and assembly_type is not AssemblyTypes.OVERLAY
+                            else released_pullspec
+                        )
+                        self.assertEqual(
+                            await rebaser._resolve_member_parent("ose-base", "orig"), (expected, embargoed)
+                        )
+                        rebaser._registry_pullspec_status.assert_not_awaited()
 
     async def test_resolve_member_parent_keeps_quay_for_regular_member(self):
         parent = MagicMock()
         parent.distgit_key = "ose-cli"
         parent.qualified_key = "openshift/ose-cli"
-        parent.private_fix = False
         parent.image_name_short = "ose-cli"
         parent.should_trigger_base_image_release.return_value = False
         parent.get_konflux_image_repo.return_value = "quay.io/fake"
@@ -1722,8 +1747,13 @@ class TestRebaserResolveMemberParentRegistryRedhat(IsolatedAsyncioTestCase):
         rebaser.uuid_tag = "v4.18-uuid"
         rebaser.derived_group = "openshift-4.18"
 
-        resolved, _ = await rebaser._resolve_member_parent("ose-cli", "ignored")
-        self.assertEqual(resolved, "quay.io/fake:ose-cli-v4.18-uuid")
+        for assembly_type in (AssemblyTypes.STREAM, AssemblyTypes.OVERLAY):
+            runtime.assembly_type = assembly_type
+            for private_fix in (False, True):
+                with self.subTest(assembly_type=assembly_type, private_fix=private_fix):
+                    parent.private_fix = private_fix
+                    resolved, embargoed = await rebaser._resolve_member_parent("ose-cli", "ignored")
+                    self.assertEqual((resolved, embargoed), ("quay.io/fake:ose-cli-v4.18-uuid", private_fix))
 
 
 class TestPrivateFixDetection(IsolatedAsyncioTestCase):

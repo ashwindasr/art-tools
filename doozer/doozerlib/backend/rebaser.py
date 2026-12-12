@@ -19,6 +19,7 @@ import bashlex.errors
 import semver
 import yaml
 from artcommonlib import exectools, release_util
+from artcommonlib.assembly import AssemblyTypes
 from artcommonlib.build_visibility import BuildVisibility, get_visibility_suffix, is_release_embargoed
 from artcommonlib.constants import GIT_NO_PROMPTS, GOLANG_NVR_ENV, GOLANG_NVR_LABEL
 from artcommonlib.github_auth import get_github_git_auth_env
@@ -640,6 +641,7 @@ class KonfluxRebaser:
                 stream_config = self._runtime.resolve_stream(okd_alignment_config.resolve_as.stream)
                 return stream_config.image, False
 
+        overlay_release = getattr(self._runtime, 'assembly_type', None) is AssemblyTypes.OVERLAY
         private_fix = False
         if not parent_loaded:
             if not self._runtime.ignore_missing_base:
@@ -658,7 +660,7 @@ class KonfluxRebaser:
 
                 if not build:
                     raise IOError(f"A build of parent image {member} is not found.")
-                if not build.embargoed and parent_metadata.should_trigger_base_image_release():
+                if (overlay_release or not build.embargoed) and parent_metadata.should_trigger_base_image_release():
                     released_pullspec = (build.released_pullspec or "").strip()
                     if released_pullspec:
                         return released_pullspec, build.embargoed
@@ -699,7 +701,7 @@ class KonfluxRebaser:
                     "This indicates a bug in Doozer. Please report this issue.",
                 )
             private_fix = parent_metadata.private_fix
-            if not private_fix and parent_metadata.should_trigger_base_image_release():
+            if (overlay_release or not private_fix) and parent_metadata.should_trigger_base_image_release():
                 nvr_info = self._rebased_nvr_info.get(parent_metadata.distgit_key)
                 if not nvr_info:
                     raise IOError(
@@ -707,8 +709,8 @@ class KonfluxRebaser:
                         "expected a successful rebase_to for that image first."
                     )
                 version, release = nvr_info
-                private_fix = is_release_embargoed(release, 'konflux')
-                if not private_fix:
+                private_fix = private_fix or is_release_embargoed(release, 'konflux')
+                if overlay_release or not private_fix:
                     parent_nvr = f"{parent_metadata.get_component_name()}-{version}-{release}"
                     return util.rh_art_images_base_pullspec(parent_nvr), private_fix
             parent_image_repo = parent_metadata.get_konflux_image_repo(default=self.image_repo)
