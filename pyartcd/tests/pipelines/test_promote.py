@@ -267,10 +267,28 @@ class TestPromotePipeline(IsolatedAsyncioTestCase):
 
         self.assertCountEqual(cleaned_up, started)
 
+    @patch("pyartcd.pipelines.promote.GroupRuntime.create")
+    async def test_custom_build_data_refs_are_rejected_before_loading_build_data(self, group_runtime):
+        for dry_run in (False, True):
+            for ref in ("auto-gen-assembly-openshift-4.22-4.22.1", "refs/heads/custom", "release-tag", "a" * 40):
+                for source in ("argument", "group"):
+                    with self.subTest(dry_run=dry_run, ref=ref, source=source):
+                        runtime = MagicMock(config={}, working_dir=Path("/path/to/working"), dry_run=dry_run)
+                        with self.assertRaisesRegex(ValueError, "Merge the assembly definition into 'openshift-4.22'"):
+                            await PromotePipeline.create(
+                                runtime,
+                                group=f"openshift-4.22@{ref}" if source == "group" else "openshift-4.22",
+                                assembly="4.22.1",
+                                signing_env="prod",
+                                data_gitref=ref if source == "argument" else None,
+                            )
+                        group_runtime.assert_not_awaited()
+                        runtime.new_slack_client.assert_not_called()
+
     @patch("pyartcd.pipelines.promote.exectools.cmd_assert_async")
     @patch("pyartcd.pipelines.promote.exectools.cmd_gather_async", return_value=(0, "{}", ""))
     async def test_elliott_validation_uses_selected_build_data_ref(self, gather, execute):
-        for gitref, expected_group in [(None, "openshift-4.22"), ("private-ref", "openshift-4.22@private-ref")]:
+        for gitref, expected_group in [(None, "openshift-4.22"), ("openshift-4.22", "openshift-4.22@openshift-4.22")]:
             with self.subTest(gitref=gitref):
                 pipeline = PromotePipeline(
                     MagicMock(config={}, working_dir=Path("/path/to/working"), dry_run=False),
@@ -445,7 +463,7 @@ class TestPromotePipeline(IsolatedAsyncioTestCase):
             dry_run=False,
         )
         build_data = "https://example.com/private-build-data"
-        build_data_ref = "a" * 40
+        build_data_ref = "openshift-4.22"
         pipeline = await PromotePipeline.create(
             runtime,
             group="openshift-4.22",

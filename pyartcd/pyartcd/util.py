@@ -138,6 +138,17 @@ def split_build_data_repo_url(repo_url: str) -> tuple[str, str]:
     return url.rstrip("/"), gitref
 
 
+def validate_release_build_data_ref(group: str, gitref: str | None = None) -> None:
+    """Require release preparation and promotion to use the group branch."""
+    group_branch = group.partition("@")[0]
+    if "@" in group or (gitref and gitref.removeprefix("refs/heads/") != group_branch):
+        raise ValueError(
+            f"Release preparation and promotion must use the build-data group branch {group_branch!r}; "
+            "custom branches, tags, and commits are not supported. "
+            f"Merge the assembly definition into {group_branch!r} and remove the ref override before retrying."
+        )
+
+
 async def validate_build_data_branch(data_path: str, branch: str) -> None:
     """Require an unambiguous branch for live reads from remote build data."""
     validate_git_branch(branch)

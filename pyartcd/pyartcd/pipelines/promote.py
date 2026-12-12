@@ -169,6 +169,7 @@ class PromotePipeline:
         data_path: Optional[str] = None,
         data_gitref: Optional[str] = None,
     ) -> None:
+        util.validate_release_build_data_ref(group, data_gitref)
         self.runtime = runtime
         self.group = group
         self.assembly = assembly
@@ -3394,7 +3395,7 @@ class PromotePipeline:
 )
 @click.option("--assembly", metavar="ASSEMBLY_NAME", required=True, help="The name of an assembly. e.g. 4.9.1")
 @click.option("--data-path", envvar="PROMOTE_DATA_PATH", help="Build-data repository to use for the assembly.")
-@click.option("--data-gitref", envvar="PROMOTE_DATA_GITREF", help="Build-data Git branch, tag, or commit.")
+@click.option("--data-gitref", envvar="PROMOTE_DATA_GITREF", help="Build-data ref; only the group branch is supported.")
 @click.option(
     "--skip-blocker-bug-check",
     is_flag=True,
