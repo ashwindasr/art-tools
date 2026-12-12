@@ -125,6 +125,10 @@ fallback selects public artifacts and honors conditional TRT reverts. Component
 selections are reused for the payload, reports, and markers. All newly generated
 overlay builds retain private p-flags, including dependent builds from public source.
 Actual source pull URLs are preserved separately from public-facing source labels.
+Overlay images that qualify for base-image release run the existing silent
+base-image release workflow even with a private `.p3` release. The build waits for
+that release before reporting success and unblocking dependent images. Embargoed
+builds outside overlay assemblies continue to skip base-image release.
 Overlay bundles retain private operand selections. Overlay FBC output requires
 `konflux.private_fixes_git_repo` in the selected build-data configuration and uses the existing
 private FBC repository path; a missing private source configuration is an error.
