@@ -139,12 +139,12 @@ def split_build_data_repo_url(repo_url: str) -> tuple[str, str]:
 
 
 def validate_release_build_data_ref(group: str, gitref: str | None = None) -> None:
-    """Require release preparation and promotion to use the group branch."""
+    """Validate an already normalized ref against the release group branch."""
     # Prepare release and promote must run after the assembly PRs have merged,
     # rather than against the assembly PR branches. Only build syncs may run
     # against assembly PRs.
     group_branch = group.partition("@")[0]
-    if "@" in group or (gitref and gitref.removeprefix("refs/heads/") != group_branch):
+    if "@" in group or (gitref and gitref != group_branch):
         raise ValueError(
             f"Release preparation and promotion must use the build-data group branch {group_branch!r}; "
             "custom branches, tags, and commits are not supported. "

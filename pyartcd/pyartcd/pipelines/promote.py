@@ -169,6 +169,8 @@ class PromotePipeline:
         data_path: Optional[str] = None,
         data_gitref: Optional[str] = None,
     ) -> None:
+        if data_gitref:
+            data_gitref = data_gitref.removeprefix("refs/heads/")
         util.validate_release_build_data_ref(group, data_gitref)
         self.runtime = runtime
         self.group = group

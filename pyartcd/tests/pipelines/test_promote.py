@@ -270,7 +270,13 @@ class TestPromotePipeline(IsolatedAsyncioTestCase):
     @patch("pyartcd.pipelines.promote.GroupRuntime.create")
     async def test_custom_build_data_refs_are_rejected_before_loading_build_data(self, group_runtime):
         for dry_run in (False, True):
-            for ref in ("auto-gen-assembly-openshift-4.22-4.22.1", "refs/heads/custom", "release-tag", "a" * 40):
+            for ref in (
+                "auto-gen-assembly-openshift-4.22-4.22.1",
+                "refs/heads/custom",
+                "refs/heads/refs/heads/openshift-4.22",
+                "release-tag",
+                "a" * 40,
+            ):
                 for source in ("argument", "group"):
                     with self.subTest(dry_run=dry_run, ref=ref, source=source):
                         runtime = MagicMock(config={}, working_dir=Path("/path/to/working"), dry_run=dry_run)
@@ -288,7 +294,11 @@ class TestPromotePipeline(IsolatedAsyncioTestCase):
     @patch("pyartcd.pipelines.promote.exectools.cmd_assert_async")
     @patch("pyartcd.pipelines.promote.exectools.cmd_gather_async", return_value=(0, "{}", ""))
     async def test_elliott_validation_uses_selected_build_data_ref(self, gather, execute):
-        for gitref, expected_group in [(None, "openshift-4.22"), ("openshift-4.22", "openshift-4.22@openshift-4.22")]:
+        for gitref, expected_group in [
+            (None, "openshift-4.22"),
+            ("openshift-4.22", "openshift-4.22@openshift-4.22"),
+            ("refs/heads/openshift-4.22", "openshift-4.22@openshift-4.22"),
+        ]:
             with self.subTest(gitref=gitref):
                 pipeline = PromotePipeline(
                     MagicMock(config={}, working_dir=Path("/path/to/working"), dry_run=False),

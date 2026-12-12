@@ -325,6 +325,32 @@ class TestPrepareReleaseKonfluxPipeline(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(pipeline.group_config, {'group_key': 'group_value'})
 
     @patch("pyartcd.pipelines.prepare_release_konflux.validate_build_data_branch")
+    async def test_group_branch_refs_are_normalized_before_repository_setup(self, validate_branch):
+        repo = constants.OCP_BUILD_DATA_URL
+        for ref in (self.group, f"refs/heads/{self.group}"):
+            with self.subTest(ref=ref):
+                validate_branch.reset_mock()
+                pipeline = PrepareReleaseKonfluxPipeline(
+                    slack_client=self.mock_slack_client,
+                    runtime=self.runtime,
+                    group=self.group,
+                    assembly=self.assembly,
+                    build_data_repo_url=f"{repo}@{ref}",
+                )
+                pipeline.build_data_repo = AsyncMock(spec=GitRepository)
+                pipeline.build_data_repo.read_file.return_value = "{}"
+                pipeline.shipment_data_repo = AsyncMock(spec=GitRepository)
+                pipeline.gitlab_token = self.gitlab_token
+
+                await pipeline.setup_repos()
+
+                self.assertEqual(pipeline.build_data_gitref, self.group)
+                validate_branch.assert_awaited_once_with(repo, self.group)
+                pipeline.build_data_repo.fetch_switch_branch.assert_awaited_once_with(
+                    self.group, upstream_ref=f"refs/heads/{self.group}"
+                )
+
+    @patch("pyartcd.pipelines.prepare_release_konflux.validate_build_data_branch")
     async def test_live_override_rejects_a_missing_or_ambiguous_branch_before_repo_setup(self, validate_branch):
         repo = "https://github.com/openshift-priv/ocp-build-data"
         pipeline = PrepareReleaseKonfluxPipeline(
@@ -385,9 +411,16 @@ class TestPrepareReleaseKonfluxPipeline(unittest.IsolatedAsyncioTestCase):
     @patch("pyartcd.pipelines.prepare_release_konflux.GitRepository")
     def test_custom_build_data_refs_are_rejected_before_repository_setup(self, repository):
         for dry_run in (False, True):
-            for ref in ("auto-gen-assembly-openshift-4.18-4.18.1", "refs/heads/custom", "release-tag", "a" * 40):
+            for ref in (
+                "auto-gen-assembly-openshift-4.18-4.18.1",
+                "refs/heads/custom",
+                f"refs/heads/refs/heads/{self.group}",
+                "release-tag",
+                "a" * 40,
+            ):
                 for source in ("argument", "config", "group"):
                     with self.subTest(dry_run=dry_run, ref=ref, source=source):
+                        repository.reset_mock()
                         self.runtime.dry_run = dry_run
                         repo = f"{constants.OCP_BUILD_DATA_URL}@{ref}"
                         self.runtime.config["build_config"]["ocp_build_data_url"] = (
